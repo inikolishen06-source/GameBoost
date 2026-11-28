@@ -2255,22 +2255,48 @@ namespace GameBoost
             try { Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, false); } catch { }
             try { Directory.Delete(Settings.Dir, true); } catch { }
 
-            // the program folder is removed right after this process exits
-            string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
-            if (dir.ToLowerInvariant().EndsWith("\\gameboost"))
-            {
-                try
-                {
-                    ProcessStartInfo psi = new ProcessStartInfo("cmd.exe",
-                        "/c timeout /t 2 /nobreak >nul & rd /s /q \"" + dir + "\"");
-                    psi.CreateNoWindow = true;
-                    psi.UseShellExecute = false;
-                    psi.WorkingDirectory = Path.GetTempPath();
-                    Process.Start(psi);
-                }
-                catch { }
-            }
             if (!quiet) MessageBox.Show(L.T("GameBoost удалён."), L.T("Удаление GameBoost"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            // The program folder (with this running exe) can only be removed after
+            // this process has exited: a small script waits for it, removes the
+            // folder (with retries), repeats the registry/task/settings clean-up
+            // as a safety net and deletes itself.
+            string dir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+            bool removeDir = Path.GetFileName(dir).Equals("GameBoost", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(Path.Combine(dir, "GameBoost.exe"));
+            try
+            {
+                int pid = Process.GetCurrentProcess().Id;
+                string script = Path.Combine(Path.GetTempPath(), "gameboost_uninstall_" + pid + ".cmd");
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine("@echo off");
+                sb.AppendLine("chcp 65001 >nul");
+                sb.AppendLine(":wait");
+                sb.AppendLine("tasklist /fi \"PID eq " + pid + "\" /nh /fo csv 2>nul | find \"\"\"" + pid + "\"\"\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)");
+                if (removeDir)
+                {
+                    sb.AppendLine("for /l %%i in (1,1,20) do (");
+                    sb.AppendLine("  rd /s /q \"" + dir + "\" >nul 2>&1");
+                    sb.AppendLine("  if not exist \"" + dir + "\" goto removed");
+                    sb.AppendLine("  ping -n 2 127.0.0.1 >nul");
+                    sb.AppendLine(")");
+                    sb.AppendLine(":removed");
+                }
+                sb.AppendLine("reg delete \"HKLM\\" + UninstallKey + "\" /f /reg:64 >nul 2>&1");
+                sb.AppendLine("reg delete \"HKLM\\" + UninstallKey + "\" /f /reg:32 >nul 2>&1");
+                sb.AppendLine("reg delete \"HKCU\\" + UninstallKey + "\" /f >nul 2>&1");
+                sb.AppendLine("schtasks /delete /tn \"GameBoost\" /f >nul 2>&1");
+                sb.AppendLine("rd /s /q \"" + Settings.Dir + "\" >nul 2>&1");
+                sb.AppendLine("(goto) 2>nul & del /f /q \"%~f0\"");
+                File.WriteAllText(script, sb.ToString(), new UTF8Encoding(false));
+
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c \"" + script + "\"");
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                psi.WorkingDirectory = Path.GetTempPath();
+                Process.Start(psi);
+            }
+            catch { }
         }
     }
 
