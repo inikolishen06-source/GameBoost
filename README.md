@@ -55,6 +55,10 @@ All changes made by the program are restored first.
 
 Windows 10 or 11 (64-bit) with .NET Framework 4.x (included in Windows). Administrator rights.
 
+## License
+
+[MIT](LICENSE) — free to use, modify and share.
+
 ## Disclaimer
 
 The cleanup changes system settings. A restore point is created and every change can be undone, but use it at your own risk.
